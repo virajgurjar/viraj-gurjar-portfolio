@@ -90,6 +90,9 @@
     const portrait = $('#profile-photo');
     const profileImageUrl = httpsUrl(data.profile_image_url);
     if (portrait && profileImageUrl) { hasUploadedPhoto = true; showPhoto(profileImageUrl); }
+    const phone = String(data.phone || '').trim();
+    const phoneNode = $('#contact-phone');
+    if (phoneNode) { phoneNode.textContent = phone ? `PHONE / WHATSAPP · ${phone}` : ''; phoneNode.hidden = !phone; }
     const email = String(data.email || '').trim();
     const emailLink = $('#contact-email');
     if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -101,7 +104,7 @@
       emailLink.textContent = 'GET IN TOUCH';
       emailLink.onclick = (event) => { event.preventDefault(); toast('Contact details are being updated. Please check back soon.'); };
     }
-    const socialLinks = [['INSTAGRAM', data.instagram], ['YOUTUBE', data.youtube], ['LINKEDIN', data.linkedin]]
+    const socialLinks = [['SHOWREEL', data.showreel], ['INSTAGRAM', data.instagram], ['YOUTUBE', data.youtube], ['LINKEDIN', data.linkedin]]
       .map(([label, url]) => [label, httpsUrl(url)]).filter(([, url]) => url);
     $('#social-links').innerHTML = socialLinks.length
       ? socialLinks.map(([label, url]) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`).join('')
@@ -115,7 +118,7 @@
     const education = Array.isArray(data.education) ? data.education : [];
     $('#education-list').innerHTML = education.length ? education.map(item => `<article class="journey-item"><span>${escapeHtml(item.year || '')}</span><div><h3>${escapeHtml(item.qualification || '')}</h3><p>${escapeHtml(item.institution || '')}</p></div></article>`).join('') : '<p class="journey-empty">Education details coming soon.</p>';
     const experience = Array.isArray(data.experience) ? data.experience : [];
-    $('#experience-list').innerHTML = experience.length ? experience.map(item => `<article class="journey-item"><span>${escapeHtml(item.period || '')}</span><div><h3>${escapeHtml(item.role || '')}</h3><p>${escapeHtml(item.company || '')}</p></div></article>`).join('') : '<p class="journey-empty">Experience details coming soon.</p>';
+    $('#experience-list').innerHTML = experience.length ? experience.map(item => `<article class="journey-item"><span>${escapeHtml(item.period || '')}</span><div><h3>${escapeHtml(item.role || '')}</h3><p>${escapeHtml(item.company || '')}</p>${item.details ? `<p class="journey-details">${escapeHtml(item.details)}</p>` : ''}</div></article>`).join('') : '<p class="journey-empty">Experience details coming soon.</p>';
     const languages = Array.isArray(data.languages) ? data.languages : [];
     $('#language-list').innerHTML = languages.length ? languages.map(language => `<span>${escapeHtml(language)}</span>`).join('') : '<span>Languages to be added</span>';
     if (data.location) $('.hero-topline .eyebrow:last-child').textContent = `${String(data.location).toUpperCase()} · AVAILABLE WORLDWIDE`;
