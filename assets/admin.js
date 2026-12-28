@@ -154,9 +154,9 @@
     form.elements.tools.value = Array.isArray(settings.tools) ? settings.tools.join('\n') : '';
     const lines = (items, fields) => (Array.isArray(items) ? items : []).map(item => fields.map(field => item[field] || '').join(' | ')).join('\n');
     form.elements.education.value = lines(settings.education, ['year', 'qualification', 'institution']);
-    form.elements.experience.value = lines(settings.experience, ['period', 'role', 'company']);
+    form.elements.experience.value = (Array.isArray(settings.experience) ? settings.experience : []).map(item => [item.period || '', item.role || '', item.company || '', item.details || ''].join(' | ')).join('\n');
     form.elements.languages.value = Array.isArray(settings.languages) ? settings.languages.join('\n') : '';
-    for (const key of ['email', 'instagram', 'youtube', 'linkedin', 'location']) form.elements[key].value = settings[key] || '';
+    for (const key of ['email', 'phone', 'showreel', 'instagram', 'youtube', 'linkedin', 'location']) form.elements[key].value = settings[key] || '';
   }
 
   function validHttpsOrEmpty(value, label) {
@@ -178,16 +178,18 @@
       const profileFile = form.elements.profile_photo.files[0];
       let profileImageUrl = form.elements.profile_image_url.value.trim();
       if (profileFile) { const uploadedPhoto = await uploadMedia(profileFile); if (!uploadedPhoto.isImage) throw new Error('Profile photo must be an image file.'); profileImageUrl = uploadedPhoto.url; }
-      for (const name of ['instagram', 'youtube', 'linkedin']) validHttpsOrEmpty(form.elements[name].value.trim(), name);
+      for (const name of ['showreel', 'instagram', 'youtube', 'linkedin']) validHttpsOrEmpty(form.elements[name].value.trim(), name);
       const content = {
         about: form.elements.about.value.trim(),
         profile_image_url: profileImageUrl,
         skills: splitLines(form.elements.skills.value),
         tools: splitLines(form.elements.tools.value),
         education: form.elements.education.value.split('\n').map(line => line.split('|').map(part => part.trim())).filter(parts => parts.some(Boolean)).map(([year, qualification, institution]) => ({ year: year || '', qualification: qualification || '', institution: institution || '' })),
-        experience: form.elements.experience.value.split('\n').map(line => line.split('|').map(part => part.trim())).filter(parts => parts.some(Boolean)).map(([period, role, company]) => ({ period: period || '', role: role || '', company: company || '' })),
+        experience: form.elements.experience.value.split('\n').map(line => line.split('|').map(part => part.trim())).filter(parts => parts.some(Boolean)).map(([period, role, company, details]) => ({ period: period || '', role: role || '', company: company || '', details: details || '' })),
         languages: splitLines(form.elements.languages.value),
         email: form.elements.email.value.trim(),
+        phone: form.elements.phone.value.trim(),
+        showreel: form.elements.showreel.value.trim(),
         instagram: form.elements.instagram.value.trim(),
         youtube: form.elements.youtube.value.trim(),
         linkedin: form.elements.linkedin.value.trim(),
