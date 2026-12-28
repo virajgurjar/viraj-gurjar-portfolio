@@ -1,16 +1,17 @@
 (() => {
   'use strict';
-  const config = window.SUPABASE_CONFIG || {};
+  const api = window.PortfolioAPI;
   const setup = document.getElementById('setup-message');
   const login = document.getElementById('login-view');
   const dashboard = document.getElementById('dashboard');
-  if (!config.url || !config.anonKey || !window.supabase) {
+  if (!api || !api.isConfigured()) {
     setup.hidden = false;
     return;
   }
 
-  const db = window.supabase.createClient(config.url, config.anonKey);
   const $ = (selector, root = document) => root.querySelector(selector);
+  const escapeHtml = (value = '') =>
+    String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const formError = (selector, message = '') => { $(selector).textContent = message; };
   const notify = (message) => {
     const toast = $('#toast');
@@ -29,23 +30,18 @@
 
   async function checkSession() {
     const checkId = ++authCheckId;
+    if (!api.getSession()) {
+      showLogin();
+      return;
+    }
     showLogin('Checking account access…');
     const submit = $('#login-form button[type="submit"]');
     submit.disabled = true;
     try {
-      const { data: sessionData, error: sessionError } = await db.auth.getSession();
-      if (sessionError) throw sessionError;
-      if (!sessionData.session) {
-        showLogin();
-        return;
-      }
-      // The session already contains the authenticated user and app_metadata.
-      // Avoid a second network request to getUser(), which can leave the login screen
-      // stuck on "Checking account access…" on slow or blocked connections.
+      const result = await api.me();
       if (checkId !== authCheckId) return;
-      const currentUser = sessionData.session.user;
-      if (currentUser?.app_metadata?.role !== 'admin' || currentUser?.email?.toLowerCase() !== 'viraj.digitalsky360@gmail.com') {
-        await db.auth.signOut();
+      if (!result?.authenticated || result.user?.role !== 'admin') {
+        await api.logout();
         showLogin('This account is not authorized for the portfolio admin panel.');
         return;
       }
@@ -53,7 +49,13 @@
       dashboard.hidden = false;
       await loadDashboard();
     } catch (error) {
-      if (checkId === authCheckId) showLogin('Could not verify access. Check your connection and Supabase configuration, then try again.');
+      if (checkId !== authCheckId) return;
+      if (error?.status === 401 || error?.status === 403) {
+        api.clearSession();
+        showLogin(error.status === 403 ? 'This account is not authorized for the portfolio admin panel.' : '');
+      } else {
+        showLogin('Could not verify access. Check your connection and API configuration, then try again.');
+      }
       console.error('Admin session verification failed:', error);
     } finally {
       submit.disabled = false;
@@ -67,61 +69,57 @@
     button.disabled = true;
     formError('#login-error');
     try {
-      const { error } = await db.auth.signInWithPassword({
-        email: String(fields.get('email')).trim(),
-        password: String(fields.get('password'))
-      });
-      if (error) throw error;
+      await api.login(String(fields.get('email')).trim(), String(fields.get('password')));
       await checkSession();
     } catch (error) {
-      formError('#login-error', 'Sign-in failed. Check your email and password, and confirm this user has the admin role.');
+      const message =
+        error?.status === 429
+          ? 'Too many failed attempts. Please wait 15 minutes and try again.'
+          : 'Sign-in failed. Check your email and password.';
+      formError('#login-error', message);
       console.error('Admin sign-in failed:', error);
     } finally {
       button.disabled = false;
     }
   });
 
-  // Do not perform asynchronous Supabase calls inside the auth callback; defer session checks.
-  db.auth.onAuthStateChange((event) => {
-    if (event === 'SIGNED_OUT') {
-      ++authCheckId;
-      showLogin();
-    } else if (['SIGNED_IN', 'TOKEN_REFRESHED', 'USER_UPDATED'].includes(event) && dashboard.hidden) {
-      window.setTimeout(() => checkSession(), 0);
-    }
-  });
-
   $('#logout-button').addEventListener('click', async () => {
     const button = $('#logout-button');
     button.disabled = true;
-    const { error } = await db.auth.signOut();
+    ++authCheckId;
+    await api.logout();
     button.disabled = false;
-    if (error) notify('Could not sign out. Please try again.');
+    projects = [];
+    showLogin();
   });
 
   async function loadDashboard() {
     $('#project-rows').innerHTML = '<tr><td colspan="4">Loading projects…</td></tr>';
-    const { data, error } = await db.from('projects').select('*').order('sort_order').order('created_at', { ascending: false });
-    if (error) {
+    try {
+      projects = await api.listAdminProjects();
+    } catch (error) {
       projects = [];
-      $('#project-rows').innerHTML = '<tr><td colspan="4">Could not load projects. Check the projects table and admin RLS policies.</td></tr>';
+      if (error?.status === 401 || error?.status === 403) {
+        showLogin('Your session has expired. Please sign in again.');
+        return;
+      }
+      $('#project-rows').innerHTML = '<tr><td colspan="4">Could not load projects. Check the backend API and try again.</td></tr>';
       notify('Project list failed to load.');
       console.error('Project list query failed:', error);
       return;
     }
-    projects = data || [];
     $('#stat-total').textContent = projects.length;
     $('#stat-published').textContent = projects.filter((project) => project.published).length;
     $('#stat-drafts').textContent = projects.filter((project) => !project.published).length;
     renderProjects();
 
-    const { data: settingsRow, error: settingsError } = await db.from('portfolio_settings').select('content').eq('id', 'main').maybeSingle();
-    if (settingsError) {
-      formError('#settings-error', 'Projects loaded, but site settings could not be read. Check portfolio_settings RLS permissions.');
-      console.error('Portfolio settings query failed:', settingsError);
-      return;
+    try {
+      const settings = await api.getAdminSettings();
+      fillSettings(settings || {});
+    } catch (error) {
+      formError('#settings-error', 'Projects loaded, but site settings could not be read.');
+      console.error('Portfolio settings query failed:', error);
     }
-    fillSettings(settingsRow?.content || {});
   }
 
   function renderProjects() {
@@ -132,8 +130,9 @@
     }
     body.innerHTML = projects.map((project) => {
       const id = encodeURIComponent(project.id);
-      const title = String(project.title || 'Untitled project').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-      return `<tr><td title="${title}">${title}</td><td>${project.category}</td><td class="${project.published ? 'status-published' : 'status-draft'}">${project.published ? 'PUBLISHED' : 'DRAFT'}</td><td><div class="row-actions"><button type="button" data-edit="${id}">EDIT</button><button type="button" class="delete" data-delete="${id}">DELETE</button></div></td></tr>`;
+      const title = escapeHtml(project.title || 'Untitled project');
+      const category = escapeHtml(project.category || '');
+      return `<tr><td title="${title}">${title}</td><td>${category}</td><td class="${project.published ? 'status-published' : 'status-draft'}">${project.published ? 'PUBLISHED' : 'DRAFT'}</td><td><div class="row-actions"><button type="button" data-edit="${id}">EDIT</button><button type="button" class="delete" data-delete="${id}">DELETE</button></div></td></tr>`;
     }).join('');
     body.querySelectorAll('[data-edit]').forEach((button) => button.addEventListener('click', () => openEdit(decodeURIComponent(button.dataset.edit))));
     body.querySelectorAll('[data-delete]').forEach((button) => button.addEventListener('click', () => deleteProject(decodeURIComponent(button.dataset.delete))));
@@ -177,7 +176,11 @@
       const splitLines = (value) => value.split('\n').map((line) => line.trim()).filter(Boolean);
       const profileFile = form.elements.profile_photo.files[0];
       let profileImageUrl = form.elements.profile_image_url.value.trim();
-      if (profileFile) { const uploadedPhoto = await uploadMedia(profileFile); if (!uploadedPhoto.isImage) throw new Error('Profile photo must be an image file.'); profileImageUrl = uploadedPhoto.url; }
+      if (profileFile) {
+        const uploadedPhoto = await uploadMedia(profileFile);
+        if (!uploadedPhoto.isImage) throw new Error('Profile photo must be an image file.');
+        profileImageUrl = uploadedPhoto.url;
+      }
       for (const name of ['showreel', 'instagram', 'youtube', 'linkedin']) validHttpsOrEmpty(form.elements[name].value.trim(), name);
       const content = {
         about: form.elements.about.value.trim(),
@@ -195,15 +198,18 @@
         linkedin: form.elements.linkedin.value.trim(),
         location: form.elements.location.value.trim()
       };
-      const { error } = await db.from('portfolio_settings').upsert({ id: 'main', content, updated_at: new Date().toISOString() }, { onConflict: 'id' });
-      if (error) throw error;
+      await api.saveAdminSettings(content);
       form.elements.profile_image_url.value = profileImageUrl;
       form.elements.profile_photo.value = '';
       showPhotoPreview(profileImageUrl);
       $('#settings-success').textContent = 'Site content saved and published.';
       notify('Site content updated.');
     } catch (error) {
-      formError('#settings-error', error.message?.includes('HTTPS') || error.message?.includes('Profile photo') || error.message?.includes('image') ? error.message : 'Could not save settings. Confirm your admin role and portfolio_settings RLS policies.');
+      if (error?.status === 401 || error?.status === 403) {
+        showLogin('Your session has expired. Please sign in again.');
+        return;
+      }
+      formError('#settings-error', error.message || 'Could not save settings. Please try again.');
       console.error('Portfolio settings save failed:', error);
     } finally {
       button.disabled = false;
@@ -290,14 +296,18 @@
 
   async function inspectMedia(file) {
     if (file.size === 0 || file.size > 100 * 1024 * 1024) throw new Error('Choose a non-empty image/video file smaller than 100 MB.');
-    const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
-    const starts = (...signature) => signature.every((byte, index) => bytes[index] === byte);
+    const bytes = new Uint8Array(await file.slice(0, 32).arrayBuffer());
+    const starts = (...signature) => bytes.length >= signature.length && signature.every((byte, index) => bytes[index] === byte);
+    const ascii = (start, end) => bytes.length >= end ? String.fromCharCode(...bytes.slice(start, end)) : '';
     const isJpeg = starts(0xff, 0xd8, 0xff);
     const isPng = starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
-    const isWebp = starts(0x52, 0x49, 0x46, 0x46) && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
-    const isAvif = bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70 && String.fromCharCode(...bytes.slice(8, 12)).includes('avif');
-    const isMp4 = bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70;
+    const isWebp = starts(0x52, 0x49, 0x46, 0x46) && ascii(8, 12) === 'WEBP';
     const isWebm = starts(0x1a, 0x45, 0xdf, 0xa3);
+    const isFtyp = bytes.length >= 12 && ascii(4, 8) === 'ftyp';
+    const brands = isFtyp ? ascii(8, Math.min(bytes.length, 32)).toLowerCase() : '';
+    // Check AVIF before MP4 because both share the ISO BMFF ftyp header.
+    const isAvif = isFtyp && (brands.includes('avif') || brands.includes('avis'));
+    const isMp4 = isFtyp && !isAvif;
     const allowed = [
       [isJpeg, 'image/jpeg', 'jpg'], [isPng, 'image/png', 'png'], [isWebp, 'image/webp', 'webp'], [isAvif, 'image/avif', 'avif'],
       [isMp4, 'video/mp4', 'mp4'], [isWebm, 'video/webm', 'webm']
@@ -309,11 +319,7 @@
 
   async function uploadMedia(file) {
     const media = await inspectMedia(file);
-    const path = `${crypto.randomUUID()}.${media.extension}`;
-    const { error } = await db.storage.from('portfolio-media').upload(path, file, { upsert: false, contentType: media.contentType });
-    if (error) throw new Error('Media upload failed. Verify the portfolio-media bucket and admin Storage RLS policies.');
-    const { data } = db.storage.from('portfolio-media').getPublicUrl(path);
-    return { url: data.publicUrl, isImage: media.isImage };
+    return api.uploadMedia(file, media.contentType);
   }
 
   projectForm.addEventListener('submit', async (event) => {
@@ -343,16 +349,20 @@
         video_url: videoUrl || null,
         thumbnail_url: thumbnailUrl || null,
         external_url: externalUrl || null,
-        published: projectForm.elements.published.checked,
-        updated_at: new Date().toISOString()
+        published: projectForm.elements.published.checked
       };
       if (!item.title || item.title.length > 120 || item.description.length > 800) throw new Error('Check the title (1–120 characters) and description (up to 800 characters).');
-      const result = id ? await db.from('projects').update(item).eq('id', id) : await db.from('projects').insert(item);
-      if (result.error) throw new Error('Could not save this project. Check your admin role, database constraints, and project RLS policies.');
+      if (id) await api.updateProject(id, item);
+      else await api.createProject(item);
       dialog.close();
       notify(id ? 'Project updated.' : 'Project added.');
       await loadDashboard();
     } catch (error) {
+      if (error?.status === 401 || error?.status === 403) {
+        dialog.close();
+        showLogin('Your session has expired. Please sign in again.');
+        return;
+      }
       formError('#project-error', error.message || 'Something went wrong. Check the project and try again.');
       console.error('Project save/upload failed:', error);
     } finally {
@@ -363,14 +373,18 @@
   async function deleteProject(id) {
     const project = projects.find((item) => item.id === id);
     if (!project || !window.confirm(`Delete “${project.title}”? This cannot be undone.`)) return;
-    const { error } = await db.from('projects').delete().eq('id', id);
-    if (error) {
-      notify('Delete failed. Verify your admin role and database permissions.');
+    try {
+      await api.deleteProject(id);
+      notify('Project deleted.');
+      await loadDashboard();
+    } catch (error) {
+      if (error?.status === 401 || error?.status === 403) {
+        showLogin('Your session has expired. Please sign in again.');
+        return;
+      }
+      notify('Delete failed. Verify your session and try again.');
       console.error('Project delete failed:', error);
-      return;
     }
-    notify('Project deleted.');
-    await loadDashboard();
   }
 
   checkSession();

@@ -1,4 +1,5 @@
-const SUPABASE_URL = 'https://gbzzfwstixweuxhrcsvo.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_ek2WAVYoQOoZbrtHo5Fhvw_KqRJhdOj';
-// Public client values only. Database writes are protected by Supabase RLS.
-window.SUPABASE_CONFIG = { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY };
+// Production API base URL on branch feat/backend-migration.
+// Public URL only — never put passwords, secrets, or tokens here.
+const API_BASE_URL = 'https://viraj-portfolio-api.viraj-digitalsky360.workers.dev';
+
+window.API_CONFIG = { baseUrl: API_BASE_URL };

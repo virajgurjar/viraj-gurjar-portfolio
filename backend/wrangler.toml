@@ -1,0 +1,86 @@
+name = "viraj-portfolio-api"
+main = "src/worker.js"
+compatibility_date = "2025-05-01"
+
+# Default environment = local development (`wrangler dev`)
+[vars]
+ENVIRONMENT = "local"
+OWNER_EMAIL = "viraj.digitalsky360@gmail.com"
+ALLOWED_ORIGINS = "http://localhost:8000,http://127.0.0.1:8000,http://localhost:8787"
+PUBLIC_MEDIA_BASE_URL = "http://127.0.0.1:8787/media"
+SESSION_TTL_HOURS = "12"
+MAX_UPLOAD_BYTES = "104857600"
+R2_BUCKET_NAME = "viraj-portfolio-media-local"
+# Leave R2_ACCOUNT_ID blank locally so uploads use the Worker direct endpoint.
+R2_ACCOUNT_ID = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "portfolio-db-local"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "viraj-portfolio-media-local"
+
+# ------------------------------------------------------------------
+# Staging environment (replace placeholder IDs before deploying)
+# Secrets to set with `wrangler secret put <NAME> --env staging`:
+#   OWNER_PASSWORD_HASH
+#   SESSION_SIGNING_SECRET
+#   R2_ACCESS_KEY_ID        (optional; enables presigned 100 MB direct PUTs)
+#   R2_SECRET_ACCESS_KEY    (optional; enables presigned 100 MB direct PUTs)
+# ------------------------------------------------------------------
+[env.staging]
+name = "viraj-portfolio-api-staging"
+
+[env.staging.vars]
+ENVIRONMENT = "staging"
+OWNER_EMAIL = "viraj.digitalsky360@gmail.com"
+ALLOWED_ORIGINS = "http://localhost:8000,http://127.0.0.1:8000"
+PUBLIC_MEDIA_BASE_URL = "https://REPLACE_WITH_STAGING_MEDIA_DOMAIN"
+SESSION_TTL_HOURS = "12"
+MAX_UPLOAD_BYTES = "104857600"
+R2_BUCKET_NAME = "viraj-portfolio-media-staging"
+R2_ACCOUNT_ID = ""
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "portfolio-db-staging"
+database_id = "REPLACE_WITH_STAGING_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[env.staging.r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "viraj-portfolio-media-staging"
+
+# ------------------------------------------------------------------
+# Production environment (do NOT deploy until staging is verified
+# and approved by the owner)
+# Secrets to set with `wrangler secret put <NAME> --env production`:
+#   OWNER_PASSWORD_HASH
+#   SESSION_SIGNING_SECRET
+#   R2_ACCESS_KEY_ID        (recommended for 100 MB video uploads)
+#   R2_SECRET_ACCESS_KEY    (recommended for 100 MB video uploads)
+# ------------------------------------------------------------------
+[env.production]
+name = "viraj-portfolio-api"
+
+[env.production.vars]
+ENVIRONMENT = "production"
+OWNER_EMAIL = "viraj.digitalsky360@gmail.com"
+ALLOWED_ORIGINS = "https://viraj-gurjar.pages.dev,https://virajgurjar.github.io,http://localhost:8000"
+PUBLIC_MEDIA_BASE_URL = "https://viraj-portfolio-api.viraj-digitalsky360.workers.dev/media"
+SESSION_TTL_HOURS = "12"
+MAX_UPLOAD_BYTES = "1048576"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "portfolio-db"
+database_id = "c5c54719-44e4-410e-a091-c5346d26b428"
+migrations_dir = "migrations"
+
+# R2 bucket binding omitted (D1 image storage mode, no card required).
+# To upgrade to 100 MB video uploads later, enable R2 in Cloudflare Dashboard,
+# bind `MEDIA_BUCKET`, and raise `MAX_UPLOAD_BYTES` to "104857600".

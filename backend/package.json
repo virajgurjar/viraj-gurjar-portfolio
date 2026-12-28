@@ -1,0 +1,22 @@
+{
+  "name": "viraj-portfolio-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Workers + D1 + R2 backend API for viraj-gurjar-portfolio",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "hash-password": "node scripts/hash-password.mjs",
+    "export-supabase": "node scripts/export-supabase.mjs",
+    "prepare-import": "node scripts/prepare-import.mjs",
+    "dev": "npx wrangler dev --local --port 8787",
+    "db:migrate:local": "npx wrangler d1 migrations apply portfolio-db-local --local",
+    "db:migrate:staging": "npx wrangler d1 migrations apply portfolio-db-staging --remote --env staging",
+    "db:migrate:prod": "npx wrangler d1 migrations apply portfolio-db --remote --env production",
+    "deploy:staging": "npx wrangler deploy --env staging",
+    "deploy:prod": "npx wrangler deploy --env production"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

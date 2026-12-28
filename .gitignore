@@ -1,0 +1,14 @@
+# Local secrets & Cloudflare build output
+.dev.vars
+backend/.dev.vars
+backend/.wrangler/
+backend/node_modules/
+backend/exports/
+*.local
+
+# Static deploy staging output
+_site/
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
