@@ -12,6 +12,7 @@ function createFakeD1() {
     admin_sessions: new Map(),
     login_attempts: new Map(),
     media_uploads: new Map(),
+    media_blobs: new Map(),
   };
 
   function sortProjects(rows) {
@@ -144,6 +145,23 @@ function createFakeD1() {
       const [status, key] = params;
       const row = tables.media_uploads.get(key);
       if (row) row.status = status;
+      return { ok: true };
+    }
+
+    if (q.startsWith('INSERT OR REPLACE INTO media_blobs')) {
+      const [object_key, content_type, size, data, etag, created_at] = params;
+      tables.media_blobs.set(object_key, { object_key, content_type, size, data: Array.from(data), etag, created_at });
+      return { ok: true };
+    }
+    if (q.startsWith('SELECT content_type, size, etag FROM media_blobs')) {
+      const row = tables.media_blobs.get(params[0]);
+      return { one: row ? { content_type: row.content_type, size: row.size, etag: row.etag } : null };
+    }
+    if (q.startsWith('SELECT content_type, size, etag, data FROM media_blobs')) {
+      return { one: tables.media_blobs.get(params[0]) || null };
+    }
+    if (q.startsWith('DELETE FROM media_blobs WHERE object_key = ?')) {
+      tables.media_blobs.delete(params[0]);
       return { ok: true };
     }
 
@@ -470,4 +488,35 @@ test('presigned R2 upload confirm endpoint rejects spoofed objects and accepts v
   const okConfirm = await req(env, '/api/admin/media/confirm', { method: 'POST', token, body: { key: slot2.key } });
   assert.equal(okConfirm.status, 200);
   assert.equal((await okConfirm.json()).is_image, true);
+});
+
+test('D1-only mode stores/serves images, rejects videos and >1MB images, and cleans up orphans', async () => {
+  const env = await createTestEnv({ MEDIA_BUCKET: undefined, MAX_UPLOAD_BYTES: String(1024 * 1024) });
+  const { token } = await (await req(env, '/api/auth/login', { method: 'POST', body: { email: OWNER_EMAIL, password: OWNER_PASSWORD } })).json();
+
+  // Reject video upload and oversized image in D1-only mode
+  assert.equal((await req(env, '/api/admin/media/upload-url', { method: 'POST', token, body: { content_type: 'video/mp4', size: 1024 } })).status, 400);
+  assert.equal((await req(env, '/api/admin/media/upload-url', { method: 'POST', token, body: { content_type: 'image/png', size: 2 * 1024 * 1024 } })).status, 400);
+
+  // Upload valid PNG into D1 media_blobs
+  const slot = await (await req(env, '/api/admin/media/upload-url', { method: 'POST', token, body: { content_type: 'image/png', size: VALID_PNG.length } })).json();
+  assert.equal(slot.mode, 'direct');
+  const uploadRes = await req(env, new URL(slot.upload_url).pathname, { method: 'PUT', body: VALID_PNG });
+  assert.equal(uploadRes.status, 200);
+  assert.equal(env.DB._tables.media_blobs.has(slot.key), true);
+
+  // Serve full and byte-range responses (simulating D1 array-encoded BLOB)
+  const full = await req(env, `/media/${slot.key}`);
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get('Content-Type'), 'image/png');
+  assert.deepEqual(new Uint8Array(await full.arrayBuffer()), VALID_PNG);
+
+  const range = await req(env, `/media/${slot.key}`, { headers: { Range: 'bytes=0-7' } });
+  assert.equal(range.status, 206);
+  assert.equal((await range.arrayBuffer()).byteLength, 8);
+
+  // Orphan cleanup removes blob from D1
+  const p = (await (await req(env, '/api/admin/projects', { method: 'POST', token, body: { title: 'D1 Img', thumbnail_url: slot.public_url, published: true } })).json()).project;
+  await req(env, `/api/admin/projects/${p.id}`, { method: 'DELETE', token });
+  assert.equal(env.DB._tables.media_blobs.has(slot.key), false);
 });

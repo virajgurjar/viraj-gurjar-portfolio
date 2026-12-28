@@ -68,9 +68,91 @@ function parseSettingsContent(row) {
   return row.content;
 }
 
+function hasR2Bucket(env) {
+  return Boolean(env.MEDIA_BUCKET && typeof env.MEDIA_BUCKET.put === 'function');
+}
+
 function getMaxUploadBytes(env) {
+  const defaultLimit = hasR2Bucket(env) ? DEFAULT_MAX_UPLOAD_BYTES : 1024 * 1024;
   const parsed = Number(env.MAX_UPLOAD_BYTES);
-  return Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 100 * 1024 * 1024) : DEFAULT_MAX_UPLOAD_BYTES;
+  if (!Number.isFinite(parsed) || parsed <= 0) return defaultLimit;
+  return hasR2Bucket(env) ? Math.min(parsed, 100 * 1024 * 1024) : Math.min(parsed, 1024 * 1024);
+}
+
+function normalizeBlobBytes(raw) {
+  if (!raw) return null;
+  if (raw instanceof Uint8Array) return raw;
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  if (ArrayBuffer.isView(raw)) return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  if (Array.isArray(raw)) return Uint8Array.from(raw);
+  return null;
+}
+
+async function storagePut(env, key, buffer, contentType) {
+  if (hasR2Bucket(env)) {
+    await env.MEDIA_BUCKET.put(key, buffer, { httpMetadata: { contentType } });
+    return;
+  }
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  const digest = await sha256Hex(bytes);
+  const etag = `"${digest.slice(0, 16)}"`;
+  await env.DB.prepare(
+    `INSERT OR REPLACE INTO media_blobs (object_key, content_type, size, data, etag, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(key, contentType, bytes.byteLength, bytes, etag, new Date().toISOString())
+    .run();
+}
+
+async function storageHead(env, key) {
+  if (hasR2Bucket(env)) {
+    return env.MEDIA_BUCKET.head(key);
+  }
+  const row = await env.DB.prepare(
+    'SELECT content_type, size, etag FROM media_blobs WHERE object_key = ? LIMIT 1',
+  )
+    .bind(key)
+    .first();
+  if (!row) return null;
+  return {
+    size: Number(row.size || 0),
+    httpMetadata: { contentType: row.content_type },
+    etag: row.etag,
+  };
+}
+
+async function storageGet(env, key, { range } = {}) {
+  if (hasR2Bucket(env)) {
+    return env.MEDIA_BUCKET.get(key, range ? { range } : undefined);
+  }
+  const row = await env.DB.prepare(
+    'SELECT content_type, size, etag, data FROM media_blobs WHERE object_key = ? LIMIT 1',
+  )
+    .bind(key)
+    .first();
+  if (!row) return null;
+  const full = normalizeBlobBytes(row.data);
+  if (!full) return null;
+  const offset = range?.offset ?? 0;
+  const length = range?.length ?? full.byteLength - offset;
+  const slice = full.slice(offset, offset + length);
+  return {
+    size: full.byteLength,
+    httpMetadata: { contentType: row.content_type },
+    etag: row.etag,
+    body: slice,
+    async arrayBuffer() {
+      return slice.buffer.slice(slice.byteOffset, slice.byteOffset + slice.byteLength);
+    },
+  };
+}
+
+async function storageDelete(env, key) {
+  if (hasR2Bucket(env)) {
+    await env.MEDIA_BUCKET.delete(key);
+    return;
+  }
+  await env.DB.prepare('DELETE FROM media_blobs WHERE object_key = ?').bind(key).run();
 }
 
 function getPublicMediaBaseUrl(env, requestUrl) {
@@ -201,7 +283,7 @@ async function tryCleanupOrphanMedia(env, urls, publicMediaBaseUrl) {
     if (!key) continue;
     const stillUsed = await isMediaUrlStillReferenced(env, url);
     if (stillUsed) continue;
-    await env.MEDIA_BUCKET.delete(key);
+    await storageDelete(env, key);
     await env.DB.prepare(
       'UPDATE media_uploads SET status = ? WHERE object_key = ?',
     )
@@ -211,17 +293,17 @@ async function tryCleanupOrphanMedia(env, urls, publicMediaBaseUrl) {
 }
 
 async function verifyStoredMediaObject(env, objectKey, expectedContentType, maxBytes) {
-  const obj = await env.MEDIA_BUCKET.get(objectKey, { range: { offset: 0, length: 32 } });
+  const obj = await storageGet(env, objectKey, { range: { offset: 0, length: 32 } });
   if (!obj) return { ok: false, error: 'Uploaded file was not found in storage.' };
   const totalSize = Number(obj.size || 0);
   if (totalSize <= 0 || totalSize > maxBytes) {
-    await env.MEDIA_BUCKET.delete(objectKey);
-    return { ok: false, error: 'Uploaded file is empty or exceeds the 100 MB limit.' };
+    await storageDelete(env, objectKey);
+    return { ok: false, error: 'Uploaded file is empty or exceeds the upload size limit.' };
   }
   const header = new Uint8Array(await obj.arrayBuffer());
   const detected = detectMediaSignature(header);
   if (!detected || detected !== expectedContentType) {
-    await env.MEDIA_BUCKET.delete(objectKey);
+    await storageDelete(env, objectKey);
     return { ok: false, error: 'File contents do not match the declared supported media type.' };
   }
   return { ok: true, size: totalSize, contentType: detected };
@@ -260,7 +342,7 @@ async function handlePublicMediaGet(request, env, key, corsOrigin) {
     return errorResponse('Media file is not available.', 404, corsOrigin);
   }
 
-  const head = await env.MEDIA_BUCKET.head(key);
+  const head = await storageHead(env, key);
   if (!head) return errorResponse('Media file not found.', 404, corsOrigin);
 
   const totalSize = Number(head.size || 0);
@@ -280,14 +362,14 @@ async function handlePublicMediaGet(request, env, key, corsOrigin) {
 
   if (parsedRange) {
     const length = parsedRange.end - parsedRange.start + 1;
-    const obj = await env.MEDIA_BUCKET.get(key, { range: { offset: parsedRange.start, length } });
+    const obj = await storageGet(env, key, { range: { offset: parsedRange.start, length } });
     if (!obj) return errorResponse('Media file not found.', 404, corsOrigin);
     baseHeaders.set('Content-Range', `bytes ${parsedRange.start}-${parsedRange.end}/${totalSize}`);
     baseHeaders.set('Content-Length', String(length));
     return new Response(obj.body, { status: 206, headers: baseHeaders });
   }
 
-  const obj = await env.MEDIA_BUCKET.get(key);
+  const obj = await storageGet(env, key);
   if (!obj) return errorResponse('Media file not found.', 404, corsOrigin);
   baseHeaders.set('Content-Length', String(totalSize));
   return new Response(obj.body, { status: 200, headers: baseHeaders });
@@ -470,7 +552,11 @@ export async function handleRequest(request, env) {
     const maxBytes = getMaxUploadBytes(env);
     const declaredLength = Number(request.headers.get('Content-Length') || 0);
     if (declaredLength > maxBytes) {
-      return errorResponse('File exceeds the 100 MB upload limit.', 413, corsOrigin);
+      return errorResponse(
+        hasR2Bucket(env) ? 'File exceeds the 100 MB upload limit.' : 'Image exceeds the 1 MB D1 storage limit.',
+        413,
+        corsOrigin,
+      );
     }
 
     const uploadRecord = await env.DB.prepare(
@@ -484,16 +570,18 @@ export async function handleRequest(request, env) {
 
     const buffer = await request.arrayBuffer();
     if (buffer.byteLength <= 0 || buffer.byteLength > maxBytes) {
-      return errorResponse('File must be non-empty and smaller than 100 MB.', 400, corsOrigin);
+      return errorResponse(
+        hasR2Bucket(env) ? 'File must be non-empty and smaller than 100 MB.' : 'Image must be non-empty and smaller than 1 MB.',
+        400,
+        corsOrigin,
+      );
     }
     const detected = detectMediaSignature(new Uint8Array(buffer.slice(0, 32)));
     if (!detected || detected !== uploadRecord.expected_content_type) {
       return errorResponse('File contents do not match the declared supported media type.', 400, corsOrigin);
     }
 
-    await env.MEDIA_BUCKET.put(claims.key, buffer, {
-      httpMetadata: { contentType: detected },
-    });
+    await storagePut(env, claims.key, buffer, detected);
     const confirmedAt = new Date().toISOString();
     await env.DB.prepare(
       'UPDATE media_uploads SET status = ?, confirmed_at = ?, expected_size = ? WHERE object_key = ?',
@@ -678,9 +766,22 @@ export async function handleRequest(request, env) {
       if (!spec) {
         return errorResponse('Unsupported media type. Use JPEG, PNG, WebP, AVIF, MP4, or WebM.', 400, corsOrigin);
       }
+      if (!hasR2Bucket(env) && !spec.isImage) {
+        return errorResponse(
+          'Video file uploads require R2 storage. Link videos from YouTube, Instagram, or an external HTTPS host.',
+          400,
+          corsOrigin,
+        );
+      }
       const maxBytes = getMaxUploadBytes(env);
       if (!Number.isFinite(size) || size <= 0 || size > maxBytes) {
-        return errorResponse('Choose a non-empty file smaller than 100 MB.', 400, corsOrigin);
+        return errorResponse(
+          hasR2Bucket(env)
+            ? 'Choose a non-empty file smaller than 100 MB.'
+            : 'Choose a non-empty image smaller than 1 MB (D1 image storage mode).',
+          400,
+          corsOrigin,
+        );
       }
 
       const key = `${crypto.randomUUID()}.${spec.extension}`;
@@ -694,7 +795,11 @@ export async function handleRequest(request, env) {
         .run();
 
       const hasPresignConfig =
-        env.R2_ACCOUNT_ID && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.R2_BUCKET_NAME;
+        hasR2Bucket(env) &&
+        env.R2_ACCOUNT_ID &&
+        env.R2_ACCESS_KEY_ID &&
+        env.R2_SECRET_ACCESS_KEY &&
+        env.R2_BUCKET_NAME;
 
       if (hasPresignConfig) {
         const presigned = await createR2PresignedPutUrl({
@@ -814,7 +919,7 @@ export async function handleRequest(request, env) {
       if (await isMediaUrlStillReferenced(env, mediaUrl)) {
         return errorResponse('Media file is still referenced by a project or profile settings.', 409, corsOrigin);
       }
-      await env.MEDIA_BUCKET.delete(key);
+      await storageDelete(env, key);
       await env.DB.prepare('UPDATE media_uploads SET status = ? WHERE object_key = ?').bind('deleted', key).run();
       return jsonResponse({ ok: true, key }, 200, corsOrigin, { isPrivate: true });
     }

@@ -70,19 +70,17 @@ name = "viraj-portfolio-api"
 [env.production.vars]
 ENVIRONMENT = "production"
 OWNER_EMAIL = "viraj.digitalsky360@gmail.com"
-ALLOWED_ORIGINS = "https://virajgurjar.github.io"
-PUBLIC_MEDIA_BASE_URL = "https://REPLACE_WITH_PROD_MEDIA_DOMAIN"
+ALLOWED_ORIGINS = "https://viraj-gurjar.pages.dev,https://virajgurjar.github.io,http://localhost:8000"
+PUBLIC_MEDIA_BASE_URL = "https://viraj-portfolio-api.viraj-digitalsky360.workers.dev/media"
 SESSION_TTL_HOURS = "12"
-MAX_UPLOAD_BYTES = "104857600"
-R2_BUCKET_NAME = "viraj-portfolio-media"
-R2_ACCOUNT_ID = ""
+MAX_UPLOAD_BYTES = "1048576"
 
 [[env.production.d1_databases]]
 binding = "DB"
 database_name = "portfolio-db"
-database_id = "REPLACE_WITH_PROD_D1_DATABASE_ID"
+database_id = "c5c54719-44e4-410e-a091-c5346d26b428"
 migrations_dir = "migrations"
 
-[[env.production.r2_buckets]]
-binding = "MEDIA_BUCKET"
-bucket_name = "viraj-portfolio-media"
+# R2 bucket binding omitted (D1 image storage mode, no card required).
+# To upgrade to 100 MB video uploads later, enable R2 in Cloudflare Dashboard,
+# bind `MEDIA_BUCKET`, and raise `MAX_UPLOAD_BYTES` to "104857600".
