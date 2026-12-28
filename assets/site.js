@@ -1,7 +1,6 @@
 (() => {
   'use strict';
-  const config = window.SUPABASE_CONFIG || {};
-  const db = config.url && config.anonKey && window.supabase ? window.supabase.createClient(config.url, config.anonKey) : null;
+  const api = window.PortfolioAPI;
   const $ = (selector, root = document) => root.querySelector(selector);
   const escapeHtml = (value = '') => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const httpsUrl = (value) => {
@@ -131,30 +130,19 @@
 
   renderSettings(null);
   renderProjects([]);
-  if (!db) {
+  if (!api || !api.isConfigured()) {
     $('#project-empty').hidden = false;
-    $('#project-empty p').textContent = 'Portfolio database is not configured.';
-    $('#project-empty > span:last-child').textContent = 'ADD THE SUPABASE URL AND PUBLISHABLE KEY TO ASSETS/CONFIG.JS.';
+    $('#project-empty p').textContent = 'Portfolio API is not configured.';
+    $('#project-empty > span:last-child').textContent = 'SET THE BACKEND API URL IN ASSETS/CONFIG.JS.';
     return;
   }
-  Promise.all([
-    db.from('portfolio_settings').select('content').eq('id', 'main').maybeSingle(),
-    db.from('projects').select('id,title,description,category,video_url,thumbnail_url,published,sort_order,created_at').eq('published', true).order('sort_order').order('created_at', { ascending: false })
-  ]).then(([settingsResult, projectResult]) => {
-    if (settingsResult.error) console.error('Public portfolio settings could not be loaded:', settingsResult.error);
-    else if (settingsResult.data) renderSettings(settingsResult.data.content);
-    if (projectResult.error) {
-      console.error('Published projects could not be loaded:', projectResult.error);
-      $('#project-empty').hidden = false;
-      $('#project-empty p').textContent = 'Projects could not be loaded right now.';
-      $('#project-empty > span:last-child').textContent = 'PLEASE TRY AGAIN LATER.';
-      return;
-    }
-    renderProjects(projectResult.data || []);
+  api.getPortfolio().then((payload) => {
+    if (payload?.settings) renderSettings(payload.settings);
+    renderProjects(Array.isArray(payload?.projects) ? payload.projects : []);
   }).catch((error) => {
     console.error('Portfolio data request failed:', error);
     $('#project-empty').hidden = false;
-    $('#project-empty p').textContent = 'Portfolio data is temporarily unavailable.';
+    $('#project-empty p').textContent = 'Projects could not be loaded right now.';
     $('#project-empty > span:last-child').textContent = 'PLEASE TRY AGAIN LATER.';
   });
 })();

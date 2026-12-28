@@ -16,6 +16,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Stage static frontend assets only
+        run: |
+          mkdir -p _site/assets
+          cp index.html project.html admin.html .nojekyll _site/
+          cp -r assets/* _site/assets/
       - name: Configure Pages
         uses: actions/configure-pages@v5
         with:
@@ -23,7 +28,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
   deploy:
     environment:
       name: github-pages
