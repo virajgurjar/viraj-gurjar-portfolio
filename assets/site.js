@@ -91,7 +91,25 @@
     if (portrait && profileImageUrl) { hasUploadedPhoto = true; showPhoto(profileImageUrl); }
     const phone = String(data.phone || '').trim();
     const phoneNode = $('#contact-phone');
-    if (phoneNode) { phoneNode.textContent = phone ? `PHONE / WHATSAPP · ${phone}` : ''; phoneNode.hidden = !phone; }
+    if (phoneNode) {
+      phoneNode.textContent = '';
+      if (phone) {
+        let digits = phone.replace(/\D/g, '');
+        if (/^\d{10}$/.test(digits)) digits = `91${digits}`;
+        else if (/^0\d{10}$/.test(digits)) digits = `91${digits.slice(1)}`;
+        if (digits.length >= 10 && digits.length <= 15) {
+          const waLink = document.createElement('a');
+          waLink.href = `https://wa.me/${digits}`;
+          waLink.target = '_blank';
+          waLink.rel = 'noopener noreferrer';
+          waLink.textContent = `PHONE / WHATSAPP · ${phone}`;
+          phoneNode.appendChild(waLink);
+        } else {
+          phoneNode.textContent = `PHONE / WHATSAPP · ${phone}`;
+        }
+      }
+      phoneNode.hidden = !phone;
+    }
     const email = String(data.email || '').trim();
     const emailLink = $('#contact-email');
     if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
