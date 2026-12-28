@@ -39,10 +39,12 @@
         showLogin();
         return;
       }
-      const { data: userData, error: userError } = await db.auth.getUser();
-      if (userError) throw userError;
+      // The session already contains the authenticated user and app_metadata.
+      // Avoid a second network request to getUser(), which can leave the login screen
+      // stuck on "Checking account access…" on slow or blocked connections.
       if (checkId !== authCheckId) return;
-      if (userData.user?.app_metadata?.role !== 'admin' || userData.user?.email?.toLowerCase() !== 'viraj.digitalsky360@gmail.com') {
+      const currentUser = sessionData.session.user;
+      if (currentUser?.app_metadata?.role !== 'admin' || currentUser?.email?.toLowerCase() !== 'viraj.digitalsky360@gmail.com') {
         await db.auth.signOut();
         showLogin('This account is not authorized for the portfolio admin panel.');
         return;
