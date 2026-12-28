@@ -30,8 +30,8 @@
       if (['instagram.com', 'www.instagram.com', 'm.instagram.com'].includes(host)) {
         const thumb = safeHttps(project.thumbnail_url || '');
         const code = mediaUrl.pathname.match(/\/(?:p|reel|tv)\/([\w-]+)/)?.[1];
-        if (!thumb && code) return `<iframe class="ig-full" src="https://www.instagram.com/p/${code}/embed/" title="${escapeHtml(project.title)} Instagram video" allow="encrypted-media" allowfullscreen></iframe>`;
-        return `<a class="external-video" href="${escapeHtml(mediaUrl.href)}" target="_blank" rel="noopener noreferrer">${thumb ? `<img src="${escapeHtml(thumb.href)}" alt="${escapeHtml(project.title)} preview">` : ''}<span>OPEN INSTAGRAM VIDEO ↗</span></a>`;
+        if (!thumb && code) return `<iframe class="ig-full" src="https://www.instagram.com/p/${code}/embed/" title="${escapeHtml(project.title)} reel video" allow="encrypted-media" allowfullscreen></iframe>`;
+        return `<a class="external-video" href="${escapeHtml(mediaUrl.href)}" target="_blank" rel="noopener noreferrer">${thumb ? `<img src="${escapeHtml(thumb.href)}" alt="${escapeHtml(project.title)} preview">` : ''}<span>OPEN REEL VIDEO ↗</span></a>`;
       }
       if (/\.(mp4|webm|ogg)$/i.test(mediaUrl.pathname)) {
         const poster = safeHttps(project.thumbnail_url || '');
@@ -49,7 +49,7 @@
       return;
     }
     document.title = `${data.title} — Viraj Gurjar`;
-    const category = ({ reel: 'INSTAGRAM REEL', youtube: 'YOUTUBE', client: 'CLIENT PROJECT', featured: 'FEATURED' })[data.category] || 'PROJECT';
+    const category = ({ reel: 'REEL', youtube: 'LONG-FORM', client: 'CLIENT PROJECT', featured: 'FEATURED' })[data.category] || 'PROJECT';
     const external = safeHttps(data.external_url || '');
     root.innerHTML = `<div class="detail-heading"><span class="eyebrow">${category} / PROJECT</span><h1>${escapeHtml(data.title)}</h1><p>${escapeHtml(data.description || '')}</p></div><div class="detail-media">${projectMedia(data)}</div><div class="detail-meta"><span>${category}</span><span>VIRAJ GURJAR · VIDEO EDITOR</span></div>${data.description ? `<p class="detail-description">${escapeHtml(data.description)}</p>` : ''}${external ? `<p><a class="nav-cta" href="${escapeHtml(external.href)}" target="_blank" rel="noopener noreferrer">VIEW ORIGINAL ↗</a></p>` : ''}`;
   }).catch((error) => {

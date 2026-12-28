@@ -8,7 +8,7 @@
     try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password ? url.href : ''; } catch { return ''; }
   };
   const defaults = {
-    about: 'I’m Viraj Gurjar, a video editor who believes the best edits don’t call attention to themselves — they make you forget you’re watching an edit at all. I work across social, YouTube and brand storytelling, bringing a thoughtful eye to every frame.',
+    about: 'I’m Viraj Gurjar, a video editor who believes the best edits don’t call attention to themselves — they make you forget you’re watching an edit at all. I work across social, long-form video and brand storytelling, bringing a thoughtful eye to every frame.',
     skills: ['Story-driven editing', 'Short-form & social', 'Color grading', 'Sound design'],
     tools: ['PREMIERE PRO', 'AFTER EFFECTS', 'DAVINCI RESOLVE'], email: '', instagram: '', youtube: '', linkedin: '', location: 'Ahmedabad, India', education: [], experience: [], languages: []
   };
@@ -61,11 +61,11 @@
     const imageUrl = httpsUrl(project.thumbnail_url) || youtubeThumbnail(project.video_url || '');
     const embed = imageUrl ? '' : instagramEmbed(project.video_url || '');
     const image = embed
-      ? `<iframe class="ig-thumb" src="${escapeHtml(embed)}" title="${escapeHtml(project.title)} Instagram preview" loading="lazy" scrolling="no" tabindex="-1"></iframe>`
+      ? `<iframe class="ig-thumb" src="${escapeHtml(embed)}" title="${escapeHtml(project.title)} reel preview" loading="lazy" scrolling="no" tabindex="-1"></iframe>`
       : imageUrl
       ? `<img loading="lazy" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(project.title)} project preview" onerror="this.onerror=null;this.src='https://img.youtube.com/vi/${youtubeThumbnail(project.video_url || '').split('/').slice(-2,-1)[0] || ''}/mqdefault.jpg';">`
       : '<div class="thumb-fallback" aria-hidden="true"></div>';
-    const type = ({ reel: 'REEL · 9:16', youtube: 'YOUTUBE · 16:9', client: 'CLIENT FILM', featured: 'FEATURED' })[project.category] || 'PROJECT';
+    const type = ({ reel: 'REEL · 9:16', youtube: 'LONG-FORM · 16:9', client: 'CLIENT FILM', featured: 'FEATURED' })[project.category] || 'PROJECT';
     return `<a class="project-card" href="project.html?id=${encodeURIComponent(project.id)}"><div class="project-thumb">${image}<span class="project-type">${type}</span><span class="project-play" aria-hidden="true">↗</span></div><div class="project-info"><div><h3>${escapeHtml(project.title)}</h3><p>${escapeHtml(project.description || 'A story shaped with intention.')}</p></div><span class="project-arrow" aria-hidden="true">↗</span></div></a>`;
   }
   function categoryLink(project) {
@@ -121,7 +121,7 @@
       emailLink.textContent = 'GET IN TOUCH';
       emailLink.onclick = (event) => { event.preventDefault(); toast('Contact details are being updated. Please check back soon.'); };
     }
-    const socialLinks = [['SHOWREEL', data.showreel], ['INSTAGRAM', data.instagram], ['YOUTUBE', data.youtube], ['LINKEDIN', data.linkedin]]
+    const socialLinks = [['SHOWREEL', data.showreel], ['REELS', data.instagram], ['LONG-FORM', data.youtube], ['LINKEDIN', data.linkedin]]
       .map(([label, url]) => [label, httpsUrl(url)]).filter(([, url]) => url);
     $('#social-links').innerHTML = socialLinks.length
       ? socialLinks.map(([label, url]) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`).join('')
